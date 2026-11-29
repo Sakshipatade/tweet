@@ -1,6 +1,5 @@
 from fastapi import APIRouter, status, HTTPException, Depends
 from fastapi.responses import JSONResponse
-from tweet.data import TOKENS
 from tweet.routers.auth import getCurrentUser
 from tweet.pydanticschemas.users import UserCreate, UserUpdate, UserResponse, UserPatch, UserPriviledgeResponse
 from tweet.security import hashPassword
@@ -102,16 +101,15 @@ def deleteUser(id:int,db:dbSession, current_user:User |None = Depends(getCurrent
     if current_user.user_id != id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail = "You are not allowed to delete the user...")
 
-    user_id = current_user.user_id #saving the user_id before deletion,this avoids accesing SQLAchemy objects after deletion
     try:
         db.delete(current_user)
         db.commit()
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(detail="Database error occurred while deleting user", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)from exc
-    
-    # delete that user's token too
-    TOKENS[:] = [tk for tk in TOKENS if tk.get("user_id") != user_id]
+
+    # # delete that user's token too
+    # TOKENS[:] = [tk for tk in TOKENS if tk.get("user_id") != user_id]
 
     return JSONResponse(content="User deleted successfully", status_code=status.HTTP_200_OK)
 
