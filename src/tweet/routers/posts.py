@@ -26,9 +26,6 @@ def createPost(post:PostCreate,db:dbSession,current_user:User | None = Depends(g
     if current_user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail = "User is Unauthorized")
 
-    # data =  await request.body()
-    # body = json.loads(data)
-    # body = await request.json()
 
     new_post = Post(
         content=post.content,
