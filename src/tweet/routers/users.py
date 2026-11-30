@@ -84,10 +84,6 @@ def getUser(id:int ,db:dbSession,current_user:User | None = Depends(getCurrentUs
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail = "User not found..")
     
     return searched_user
-    # for user in USERS:
-    #     if user.get("user_id") == id:
-    #         return user
-    
 
 
 
@@ -123,13 +119,6 @@ def updateUser(id:int, user:UserUpdate, db:dbSession, current_user:User | None =
 
     if current_user.user_id != id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You does not have the permission to modify the user information.")
-
-    # data = await request.body()
-    # body = json.loads(data)
-    # OR
-    # body = await request.json()
-    # await request.json() reads the request body and converts the JSON data into a Python object, usually a dictionary. and No need for json.loads()
-    # data = await request.body()       Returns raw body as bytes and You need json.loads(data) afterward
 
 
     updated_user = user.model_dump()
