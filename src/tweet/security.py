@@ -24,7 +24,4 @@ def hashToken(token:str) -> str:
 token.encode() converts the token string into bytes.
 hashlib.sha256() calculates its SHA-256 hash.
 .hexdigest() returns the hash as a hexadecimal string (64 characters).
-
-
-
 '''
