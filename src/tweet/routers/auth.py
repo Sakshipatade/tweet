@@ -18,16 +18,13 @@ router = APIRouter()
 
 dbSession = Annotated[Session, Depends(get_db)]
 
-# Authentication logic
-def getCurrentUser(request:Request, db:dbSession):
-
+# identifies and returns the valid session.
+def getCurrentSession(request: Request, db: dbSession):
     token = request.headers.get("Authorization")
 
-    # checking if the header is missing 
     if not token:
         return None
 
-    # checking if the format is correct
     parts = token.split()
 
     if len(parts) != 2:
@@ -41,22 +38,37 @@ def getCurrentUser(request:Request, db:dbSession):
     token_hash = hashToken(token_id)
 
     try:
-        session = db.scalar(select(UserSession).where(
-            UserSession.token_hash == token_hash,
-            UserSession.is_revoked.is_(False),
-            UserSession.expires_at > datetime.now(timezone.utc)
+        session = db.scalar(
+            select(UserSession).where(
+                UserSession.token_hash == token_hash,
+                UserSession.is_revoked.is_(False),
+                UserSession.expires_at > datetime.now(timezone.utc)
+            )
+        )
+        return session
 
-        ))
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve authenticated session"
+        ) from exc
 
-        if session is None:
-            return None
 
-        user = db.scalar(select(User).where(User.user_id == session.user_id))
+# identifies and returns the user associated with that session.
+def getCurrentUser(db:dbSession, current_session:UserSession | None = Depends(getCurrentSession)):
+
+    if current_session is None:
+        return None
+   
+    try:
+        user = db.scalar(
+            select(User).where(User.user_id == current_session.user_id))
 
         if user is None or not user.is_active:
             return None
         
         return user
+    
     except SQLAlchemyError as exc:
         raise HTTPException(detail="Failed to retrieve authenticated user", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from exc
 
@@ -131,5 +143,49 @@ def loginUser(db:dbSession,username:str=Body(...), password:str = Body(...)):
     # TOKENS.append({"token":token, "user_id":user.user_id})
     # return JSONResponse(content={"msg":"login successful", "token": f'Bearer {token}'}, status_code=status.HTTP_200_OK)
        
+
+
+@router.post("/logout")
+def logoutUser(db:dbSession, current_session:UserSession |None = Depends(getCurrentSession)):
+    if current_session is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,detail="User is Unauthorized")
+
+    try:
+        current_session.is_revoked = True
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(detail="Failed to logout user", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from exc
+
+    return JSONResponse(content="Logout Successful...", status_code=status.HTTP_200_OK)
+    
+    
+@router.post("/logout-all")
+def logoutAllSessionsOfUser(db:dbSession, current_user:User |None = Depends(getCurrentUser)):
+
+    if current_user is None:
+        raise HTTPException(detail="User is unauthorized", status_code=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+        result = db.execute(update(UserSession).where(UserSession.user_id == current_user.user_id, UserSession.is_revoked.is_(False))
+        .values(is_revoked = True))
+
+        revoked_count = result.rowcount
+        db.commit()
+    except SQLAlchemyError as exc:
+        db.rollback()
+        raise HTTPException(detail="Failed to logout from all sessions", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from exc
+    
+    return JSONResponse(
+        content={
+            "msg": "Logout from all devices successfully",
+            "revoked_sessions": revoked_count
+        },
+        status_code=status.HTTP_200_OK
+    )
+
+
+
+        
 
 
