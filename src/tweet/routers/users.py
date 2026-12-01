@@ -2,14 +2,15 @@ from fastapi import APIRouter, status, HTTPException, Depends
 from fastapi.responses import JSONResponse
 from tweet.routers.auth import getCurrentUser
 from tweet.pydanticschemas.users import UserCreate, UserUpdate, UserResponse, UserPatch, UserPriviledgeResponse
-from tweet.security import hashPassword
+from tweet.security import hashPassword, verifyPassword
 
-from sqlalchemy import select
+from sqlalchemy import select,update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError
 
 from tweet.database import get_db
 from tweet.models.user import User
+from tweet.models.session import UserSession
 
 from typing import Annotated
 
@@ -123,6 +124,17 @@ def updateUser(id:int, user:UserUpdate, db:dbSession, current_user:User | None =
 
     updated_user = user.model_dump()
 
+    password_changed = (
+        "password" in updated_user and not verifyPassword(updated_user["password"], current_user.password)
+    )
+
+    if password_changed:
+        updated_user["password"] = hashPassword(updated_user["password"])
+
+
+    if (updated_user.get("username") == current_user.username and not password_changed):
+        return JSONResponse(content="Records are same as previous one...want to edit your info?")
+
     if "username" in updated_user:
         try:
             existing_user = db.scalar(select(User).where(User.username == updated_user.get("username"), User.user_id != current_user.user_id))
@@ -132,14 +144,16 @@ def updateUser(id:int, user:UserUpdate, db:dbSession, current_user:User | None =
         if existing_user:
             raise HTTPException(detail="Username already exists", status_code=status.HTTP_409_CONFLICT)
 
-
-    if (updated_user.get("username") == current_user.username and updated_user.get("password") == current_user.password):
-        return JSONResponse(content="Records are same as previous one...want to edit your info?")
-
     # current_user.update(updated_user) this was used when the current_user was dictionary
     for key,value in updated_user.items():
         setattr(current_user,key,value)
+
     try:
+        if password_changed:
+            db.execute(update(UserSession).where(UserSession.user_id == current_user.user_id, UserSession.is_revoked.is_(False))
+            .values(is_revoked= True)
+        )
+            
         db.commit()
         db.refresh(current_user)
     except SQLAlchemyError as exc:
