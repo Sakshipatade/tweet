@@ -82,7 +82,7 @@ def loginUser(db:dbSession,username:str=Body(...), password:str = Body(...)):
     if user is None:
         raise HTTPException(detail="User not found", status_code=status.HTTP_404_NOT_FOUND)
 
-    if not verifyPassword(user.password, password):
+    if not verifyPassword(password, user.password):
         raise HTTPException(detail="Invalid Password", status_code=status.HTTP_400_BAD_REQUEST)
     
     try:
