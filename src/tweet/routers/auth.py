@@ -53,6 +53,9 @@ def getCurrentUser(request:Request, db:dbSession):
 
         user = db.scalar(select(User).where(User.user_id == session.user_id))
 
+        if user is None or not user.is_active:
+            return None
+        
         return user
     except SQLAlchemyError as exc:
         raise HTTPException(detail="Failed to retrieve authenticated user", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR) from exc
@@ -82,6 +85,12 @@ def loginUser(db:dbSession,username:str=Body(...), password:str = Body(...)):
     if user is None:
         raise HTTPException(detail="User not found", status_code=status.HTTP_404_NOT_FOUND)
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account is inactive"
+        )
+    
     if not verifyPassword(password, user.password):
         raise HTTPException(detail="Invalid Password", status_code=status.HTTP_400_BAD_REQUEST)
     
