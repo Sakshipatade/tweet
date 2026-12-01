@@ -21,6 +21,5 @@ except SQLAlchemyError as exc:
     raise
 finally:
     db.close()
-
-# Does not used this file after implementing actual database migration 
+# Use this file only before implementing password hashing on new records 
 # it is used for converting previous plain passwords into hashed one 
