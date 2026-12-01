@@ -124,6 +124,15 @@ def updateUser(id:int, user:UserUpdate, db:dbSession, current_user:User | None =
 
     updated_user = user.model_dump()
 
+    # Validate values
+    for field, value in updated_user.items():
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{field} cannot be empty"
+            )
+
+        
     password_changed = (
         "password" in updated_user and not verifyPassword(updated_user["password"], current_user.password)
     )
@@ -131,9 +140,10 @@ def updateUser(id:int, user:UserUpdate, db:dbSession, current_user:User | None =
     if password_changed:
         updated_user["password"] = hashPassword(updated_user["password"])
 
+    no_changes = all(getattr(current_user, field) == value for field, value in updated_user.items())
 
-    if (updated_user.get("username") == current_user.username and not password_changed):
-        return JSONResponse(content="Records are same as previous one...want to edit your info?")
+    if no_changes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail="No changes detected")
 
     if "username" in updated_user:
         try:
@@ -172,12 +182,35 @@ def updateSpecificField(id:int, user:UserPatch, db:dbSession,current_user:User |
 
     if current_user.user_id != id:
         raise HTTPException(detail="You are not allowed to update this.", status_code=status.HTTP_403_FORBIDDEN)
-    
+
+
     updated_user = user.model_dump(exclude_unset=True)
+
     if not updated_user:
         raise HTTPException(detail="No fields provided to update", status_code=status.HTTP_400_BAD_REQUEST)
 
+    # Validate values
+    for field,value in updated_user.items():
+        # if value == " " or value is None: used below bcz it also check multiple spaces,empty strings and all
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise HTTPException(detail=f'{field} cannot be empty', status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+        
+    
+        # Check whether password has changed
+    password_changed = (
+        "password" in updated_user
+        and not verifyPassword(updated_user["password"], current_user.password)
+    )
 
+    if password_changed:
+        updated_user["password"] = hashPassword(updated_user["password"])
+
+
+    # Check whether anything actually changed
+    if (updated_user.get("username", current_user.username) == current_user.username and not password_changed):
+        raise HTTPException(detail="No changes detected",status_code=status.HTTP_400_BAD_REQUEST)
+
+    # Check username uniqueness
     if "username" in updated_user:
         try:
             existing_user = db.scalar(select(User).where(User.username == updated_user.get("username"), User.user_id != current_user.user_id))
@@ -188,15 +221,16 @@ def updateSpecificField(id:int, user:UserPatch, db:dbSession,current_user:User |
             raise HTTPException(detail="Username already exists", status_code=status.HTTP_409_CONFLICT)
 
 
-    for field,value in updated_user.items():
-        # if value == " " or value is None: used below bcz it also check multiple spaces,empty strings and all
-        if value is None or (isinstance(value, str) and not value.strip()):
-            raise HTTPException(detail=f'{field} cannot be empty', status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
-        else:
-            setattr(current_user,field,value)
+    # Update SQLAlchemy object
+    for field, value in updated_user.items():
+        setattr(current_user, field, value)
 
-    # current_user.update(changes)
+    # Revoke sessions and commit
     try:
+        if password_changed:
+            db.execute(update(UserSession).where(UserSession.user_id == current_user.user_id, UserSession.is_revoked.is_(False))
+            .values(is_revoked= True)
+        )   
         db.commit()
         db.refresh(current_user)
     except SQLAlchemyError as exc:
