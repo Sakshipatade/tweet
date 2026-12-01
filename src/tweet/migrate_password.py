@@ -21,3 +21,6 @@ except SQLAlchemyError as exc:
     raise
 finally:
     db.close()
+
+# Does not used this file after implementing actual database migration 
+# it is used for converting previous plain passwords into hashed one 
